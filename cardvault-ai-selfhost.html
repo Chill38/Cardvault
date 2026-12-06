@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CardVault">
+<meta name="theme-color" content="#0c1117">
+<title>CardVault AI</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#0c1117;--panel:#151c26;--line:#232d3b;--ink:#eef2f6;--mute:#8a97a8;--gold:#e9b44c;--up:#3ddc97;--down:#ff6b6b}
+html,body{background:var(--bg);color:var(--ink);font-family:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+body{padding-top:env(safe-area-inset-top);padding-bottom:calc(env(safe-area-inset-bottom) + 90px)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:18px}
+.inp{width:100%;background:#0c1117;border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--ink);font-size:16px;outline:none}
+.inp:focus{border-color:var(--gold)}
+label.l{display:block;font-size:12px;color:var(--mute);margin:10px 0 4px}
+.btn{border-radius:12px;padding:11px 14px;font-weight:600;font-size:15px;background:var(--line);color:var(--ink);text-align:center}
+.btn.pri{background:var(--gold);color:#1a1405}
+.btn.bad{background:#3a1c1f;color:var(--down)}
+.pill{white-space:nowrap;padding:6px 12px;border-radius:999px;border:1px solid var(--line);font-size:13px;color:var(--mute)}
+.pill.on{background:var(--gold);color:#1a1405;border-color:var(--gold);font-weight:600}
+.up{color:var(--up)}.down{color:var(--down)}
+.noscroll::-webkit-scrollbar{display:none}
+</style>
+</head>
+<body>
+<header class="px-4 pt-4 flex items-center justify-between">
+  <h1 class="text-2xl font-extrabold tracking-tight">Card<span style="color:var(--gold)">Vault</span> AI</h1>
+  <button onclick="openSettings()" class="btn !py-2 !px-3" aria-label="Settings">⚙️ Settings</button>
+</header>
+
+<main class="px-4 mt-4 space-y-4">
+  <section class="panel p-4">
+    <div class="text-xs" style="color:var(--mute)">Total collection value</div>
+    <div id="mVal" class="text-4xl font-extrabold">$0.00</div>
+    <div class="grid grid-cols-3 gap-2 mt-3 text-sm">
+      <div><div class="text-xs" style="color:var(--mute)">Paid</div><div id="mPaid" class="font-bold">$0</div></div>
+      <div><div class="text-xs" style="color:var(--mute)">Profit / loss</div><div id="mPL" class="font-bold">$0</div></div>
+      <div><div class="text-xs" style="color:var(--mute)">Cards</div><div id="mCnt" class="font-bold">0</div></div>
+    </div>
+  </section>
+
+  <section class="panel p-3">
+    <div class="flex gap-2 mb-2" id="rng"></div>
+    <div style="height:200px"><canvas id="chart"></canvas></div>
+  </section>
+
+  <section class="space-y-2">
+    <input id="q" class="inp" placeholder="Search player, set, year, parallel" oninput="F.q=this.value;render()">
+    <div id="sportPills" class="flex gap-2 overflow-x-auto noscroll"></div>
+    <div class="flex gap-2 items-center">
+      <div id="gPills" class="flex gap-2"></div>
+      <select id="sort" class="inp !w-auto ml-auto !py-1.5 !text-sm" onchange="F.sort=this.value;render()">
+        <option value="added">Recently added</option><option value="value">Highest value</option><option value="gain">Biggest gain</option>
+      </select>
+    </div>
+  </section>
+
+  <section id="grid" class="grid grid-cols-2 gap-3"></section>
+  <p id="empty" class="text-center py-10 hidden" style="color:var(--mute)">No cards yet. Tap + to add your first card.</p>
+</main>
+
+<button onclick="openForm()" class="fixed right-4 rounded-full w-16 h-16 text-4xl font-light shadow-xl z-30" style="bottom:calc(env(safe-area-inset-bottom) + 20px);background:var(--gold);color:#1a1405" aria-label="Add card">+</button>
+
+<div id="ov" class="fixed inset-0 hidden z-40" style="background:rgba(0,0,0,.7)" onclick="if(event.target===this)closeSheet()">
+  <div id="sheet" class="absolute bottom-0 inset-x-0 overflow-y-auto rounded-t-3xl p-4" style="max-height:94%;background:#121a24;padding-bottom:calc(env(safe-area-inset-bottom) + 24px)"></div>
+</div>
+<div id="toast" class="fixed left-1/2 -translate-x-1/2 px-4 py-2 rounded-full text-sm hidden z-50" style="top:calc(env(safe-area-inset-top) + 12px);background:#fff;color:#111"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>(n<0?'-':'')+'$'+Math.abs(+n||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const SPORTS=['Football','Basketball','Baseball','Hockey','Soccer','TCG'];
+const GRADES=['Raw','PSA 10','PSA 9','BGS 9.5','SGC 10'];
+let db,cards=[],snaps=[],range='ALL',chart,curImg='',F={q:'',sport:'All',g:'All',sort:'added'};
+
+/* ---------- IndexedDB ---------- */
+const openDB=()=>new Promise((res,rej)=>{const r=indexedDB.open('cardvault',1);
+  r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('cards',{keyPath:'id'});d.createObjectStore('snaps',{keyPath:'ts'})};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const tx=(s,m,f)=>new Promise((res,rej)=>{const t=db.transaction(s,m);const o=f(t.objectStore(s));t.oncomplete=()=>res(o&&o.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)});
+const getAll=s=>tx(s,'readonly',o=>o.getAll());
+const put=(s,v)=>tx(s,'readwrite',o=>o.put(v));
+const del=(s,k)=>tx(s,'readwrite',o=>o.delete(k));
+const clear=s=>tx(s,'readwrite',o=>o.clear());
+
+function totals(){const value=cards.reduce((a,c)=>a+(+c.value||0),0),cost=cards.reduce((a,c)=>a+(+c.paid||0),0);return{value,cost,pl:value-cost,pct:cost?(value-cost)/cost*100:0}}
+async function snapshot(){const t=totals();const s={ts:Date.now(),value:t.value,cost:t.cost};snaps.push(s);await put('snaps',s)}
+async function saveCard(c){await put('cards',c);const i=cards.findIndex(x=>x.id===c.id);i<0?cards.push(c):cards[i]=c;await snapshot();render()}
+
+/* ---------- Helpers ---------- */
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.remove('hidden');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.add('hidden'),2600)}
+function compress(file){return new Promise((res,rej)=>{const r=new FileReader();r.onerror=rej;r.onload=()=>{const im=new Image();im.onerror=rej;im.onload=()=>{
+  const w=Math.min(600,im.width),h=Math.round(im.height*w/im.width),c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(im,0,0,w,h);res(c.toDataURL('image/jpeg',0.75))};im.src=r.result};r.readAsDataURL(file)})}
+const query=c=>[c.year,c.set,c.player,c.parallel&&c.parallel!=='Base'?c.parallel:'',c.serial?'/'+String(c.serial).split('/').pop():'',c.grade&&c.grade!=='Raw'?c.grade:''].filter(Boolean).join(' ');
+const closeSheet=()=>$('#ov').classList.add('hidden');
+const showSheet=h=>{$('#sheet').innerHTML=h;$('#ov').classList.remove('hidden');$('#sheet').scrollTop=0};
+const sel=(id,arr,v)=>`<select id="${id}" class="inp">${arr.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
+
+/* ---------- Render ---------- */
+function render(){
+  const t=totals();
+  $('#mVal').textContent=money(t.value);$('#mPaid').textContent=money(t.cost);$('#mCnt').textContent=cards.length;
+  const pl=$('#mPL');pl.className='font-bold '+(t.pl>=0?'up':'down');pl.textContent=(t.pl>=0?'+':'')+money(t.pl)+' ('+(t.pl>=0?'+':'')+t.pct.toFixed(1)+'%)';
+  $('#sportPills').innerHTML=['All',...SPORTS].map(s=>`<button class="pill ${F.sport===s?'on':''}" onclick="F.sport='${s}';render()">${s}</button>`).join('');
+  $('#gPills').innerHTML=['All','Graded','Raw'].map(s=>`<button class="pill ${F.g===s?'on':''}" onclick="F.g='${s}';render()">${s}</button>`).join('');
+  $('#rng').innerHTML=['7D','1M','3M','ALL'].map(r=>`<button class="pill ${range===r?'on':''}" onclick="range='${r}';render()">${r}</button>`).join('');
+  const q=F.q.toLowerCase().trim();
+  let list=cards.filter(c=>(F.sport==='All'||c.sport===F.sport)&&(F.g==='All'||(F.g==='Raw'?c.grade==='Raw':c.grade!=='Raw'))&&(!q||[c.player,c.set,c.year,c.parallel].join(' ').toLowerCase().includes(q)));
+  const gain=c=>(+c.value||0)-(+c.paid||0);
+  list.sort((a,b)=>F.sort==='value'?(b.value||0)-(a.value||0):F.sort==='gain'?gain(b)-gain(a):b.added-a.added);
+  $('#grid').innerHTML=list.map(c=>{const g=gain(c);return`<button onclick="openDetail('${c.id}')" class="panel overflow-hidden text-left">
+    <div class="aspect-[3/4] bg-black flex items-center justify-center">${c.img?`<img src="${c.img}" class="w-full h-full object-cover" alt="">`:'<span class="text-4xl">🃏</span>'}</div>
+    <div class="p-2.5"><div class="font-bold truncate">${esc(c.player||'Unknown')}</div>
+    <div class="text-xs truncate" style="color:var(--mute)">${esc(c.year)} ${esc(c.set)}</div>
+    <div class="flex gap-1 mt-1 flex-wrap"><span class="text-[11px] px-2 py-0.5 rounded-full" style="background:#2a2412;color:var(--gold)">${esc(c.parallel||'Base')}</span><span class="text-[11px] px-2 py-0.5 rounded-full" style="background:var(--line)">${esc(c.grade)}</span></div>
+    <div class="flex justify-between mt-2 text-xs"><span style="color:var(--mute)">Paid ${money(c.paid)}</span><span class="font-bold">${money(c.value)}</span></div>
+    <div class="text-xs font-bold ${g>=0?'up':'down'}">${g>=0?'▲':'▼'} ${money(Math.abs(g))}</div></div></button>`}).join('');
+  $('#empty').classList.toggle('hidden',list.length>0);
+  drawChart();
+}
+function drawChart(){
+  const days={'7D':7,'1M':30,'3M':90}[range],min=days?Date.now()-days*864e5:0;
+  let d=snaps.filter(s=>s.ts>=min);
+  if(days&&!d.length&&snaps.length)d=[snaps[snaps.length-1]];
+  if(chart)chart.destroy();
+  chart=new Chart($('#chart'),{type:'line',data:{labels:d.map(s=>new Date(s.ts).toLocaleDateString(undefined,{month:'short',day:'numeric'})),datasets:[
+    {label:'Value',data:d.map(s=>s.value),borderColor:'#e9b44c',backgroundColor:'rgba(233,180,76,.12)',fill:true,tension:.3,pointRadius:d.length>30?0:3},
+    {label:'Cost basis',data:d.map(s=>s.cost),borderColor:'#8a97a8',borderDash:[5,4],tension:.3,pointRadius:0}]},
+    options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+    plugins:{legend:{labels:{color:'#8a97a8',boxWidth:12}},tooltip:{callbacks:{title:i=>new Date(d[i[0].dataIndex].ts).toLocaleString(),label:c=>' '+c.dataset.label+': '+money(c.parsed.y)}}},
+    scales:{x:{ticks:{color:'#8a97a8',maxTicksLimit:5},grid:{display:false}},y:{ticks:{color:'#8a97a8',callback:v=>'$'+v},grid:{color:'#232d3b'}}}}});
+}
+
+/* ---------- Add / Edit form ---------- */
+function openForm(id){
+  const c=cards.find(x=>x.id===id)||{sport:'Football',grade:'Raw',date:new Date().toISOString().slice(0,10)};
+  curImg=c.img||'';
+  const f=(k,l,t='text',ph='')=>`<label class="l">${l}</label><input id="f_${k}" type="${t}" ${t==='number'?'step="0.01" inputmode="decimal"':''} class="inp" placeholder="${ph}" value="${esc(c[k]??'')}">`;
+  showSheet(`<div class="flex justify-between items-center mb-2"><h2 class="text-xl font-bold">${id?'Edit card':'Add card'}</h2><button onclick="closeSheet()" class="btn !py-1 !px-3">✕</button></div>
+  <div class="flex gap-3 items-center"><div id="prev" class="w-24 h-32 rounded-xl bg-black flex items-center justify-center overflow-hidden shrink-0">${curImg?`<img src="${curImg}" class="w-full h-full object-cover">`:'🃏'}</div>
+  <div class="flex-1 space-y-2">
+    <label class="btn pri block">📷 Take photo<input type="file" accept="image/*" capture="environment" class="hidden" onchange="pickImg(this)"></label>
+    <label class="btn block">🖼 Choose from library<input type="file" accept="image/*" class="hidden" onchange="pickImg(this)"></label></div></div>
+  <button onclick="aiScan()" id="aiBtn" class="btn w-full mt-3" style="background:#1d2a45;color:#9ec1ff">✨ Auto-identify with AI</button>
+  ${f('player','Player name')}
+  <div class="grid grid-cols-2 gap-2"><div>${f('year','Year','text','2023')}</div><div>${f('set','Set / brand','text','Prizm')}</div></div>
+  <div class="grid grid-cols-2 gap-2"><div>${f('parallel','Parallel / insert','text','Silver Prizm')}</div><div>${f('serial','Serial number','text','09/35')}</div></div>
+  <div class="grid grid-cols-2 gap-2"><div><label class="l">Sport</label>${sel('f_sport',SPORTS,c.sport)}</div><div><label class="l">Condition / grade</label>${sel('f_grade',GRADES,c.grade)}</div></div>
+  <div class="grid grid-cols-2 gap-2"><div>${f('paid','Purchase price ($)','number')}</div><div>${f('value','Current value ($)','number')}</div></div>
+  ${f('date','Purchase date','date')}
+  <label class="l">Notes</label><textarea id="f_notes" rows="3" class="inp">${esc(c.notes||'')}</textarea>
+  <button onclick="submitForm('${id||''}')" class="btn pri w-full mt-4">Save card</button>`);
+}
+async function pickImg(el){const f=el.files[0];if(!f)return;try{curImg=await compress(f);$('#prev').innerHTML=`<img src="${curImg}" class="w-full h-full object-cover">`}catch(e){toast('Could not read that image')}}
+async function submitForm(id){
+  const g=k=>$('#f_'+k).value.trim(),old=cards.find(x=>x.id===id);
+  const c={id:id||(crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random())),img:curImg,player:g('player'),year:g('year'),set:g('set'),parallel:g('parallel'),serial:g('serial'),
+    sport:g('sport'),grade:g('grade'),paid:parseFloat(g('paid'))||0,value:parseFloat(g('value'))||0,date:g('date'),notes:g('notes'),added:old?old.added:Date.now(),history:old?[...old.history]:[]};
+  if(!c.player){toast('Enter a player name');return}
+  if(!old||old.value!==c.value)c.history.push({ts:Date.now(),value:c.value});
+  await saveCard(c);closeSheet();toast('Card saved');
+}
+
+/* ---------- Groq auto-identify ---------- */
+async function aiScan(){
+  const key=localStorage.getItem('cv_groq');
+  if(!key){toast('Add your Groq API key in Settings first');return}
+  if(!curImg){toast('Add a photo first');return}
+  const b=$('#aiBtn');b.textContent='Analyzing…';b.disabled=true;
+  await groqScan(key);
+  b.textContent='✨ Auto-identify with AI';b.disabled=false;
+}
+
+async function groqScan(key){
+  try{
+    const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+      body:JSON.stringify({model:'meta-llama/llama-4-scout-17b-16e-instruct',max_tokens:500,response_format:{type:'json_object'},messages:[{role:'user',content:[{type:'image_url',image_url:{url:curImg}},{type:'text',text:'Identify this sports/trading card. Reply with JSON only and no other text: {"player":"","year":"","set":"","parallel":"","serial":"","sport":""}. sport must be one of Football, Basketball, Baseball, Hockey, Soccer, TCG. Use "" for anything not visible. serial like "09/35" only if printed.'}]}]})});
+    const j=await r.json();if(!r.ok)throw new Error(j.error?.message||r.status);
+    const t=j.choices[0].message.content||'';
+    const d=JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));
+    ['player','year','set','parallel','serial'].forEach(k=>{if(d[k])$('#f_'+k).value=d[k]});
+    if(SPORTS.includes(d.sport))$('#f_sport').value=d.sport;
+    toast('Filled in from photo. Please double-check.');
+  }catch(e){toast(e instanceof TypeError?'Blocked: this preview cannot reach Groq. Use the self-hosted copy.':'Groq scan failed: '+e.message)}
+}
+
+/* ---------- Detail ---------- */
+function openDetail(id){
+  const c=cards.find(x=>x.id===id);if(!c)return;
+  const g=(c.value||0)-(c.paid||0),q=encodeURIComponent(query(c));
+  showSheet(`<div class="flex justify-between items-center mb-3"><h2 class="text-xl font-bold truncate">${esc(c.player)}</h2><button onclick="closeSheet()" class="btn !py-1 !px-3">✕</button></div>
+  ${c.img?`<img src="${c.img}" class="w-48 mx-auto rounded-xl mb-3" alt="">`:''}
+  <div class="panel p-3 text-sm space-y-1">
+   <div>${esc(c.year)} ${esc(c.set)} · ${esc(c.parallel||'Base')}${c.serial?' · #'+esc(c.serial):''}</div>
+   <div style="color:var(--mute)">${esc(c.sport)} · ${esc(c.grade)}${c.date?' · bought '+esc(c.date):''}</div>
+   <div class="flex justify-between pt-2"><span>Paid ${money(c.paid)}</span><b>${money(c.value)}</b><b class="${g>=0?'up':'down'}">${g>=0?'+':''}${money(g)}</b></div>
+   ${c.notes?`<div class="pt-2" style="color:var(--mute)">${esc(c.notes)}</div>`:''}</div>
+  <label class="l">Update current value ($)</label>
+  <div class="flex gap-2"><input id="nv" type="number" step="0.01" inputmode="decimal" class="inp" placeholder="${c.value||0}"><button class="btn pri" onclick="setValue('${c.id}',parseFloat($('#nv').value))">Update</button></div>
+  <div class="grid grid-cols-2 gap-2 mt-3">
+   <button class="btn" onclick="comp130('${q}','${c.id}')">130point sold comps</button>
+   <a class="btn" target="_blank" rel="noopener" href="https://www.ebay.com/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1">eBay sold listings</a></div>
+  <button class="btn w-full mt-2" style="background:#1d2a45;color:#9ec1ff" onclick="apifyComps('${c.id}')" id="apBtn">Fetch avg sold price (Apify)</button>
+  <h3 class="font-bold mt-4 mb-1">Price history</h3>
+  <div class="panel divide-y text-sm" style="--tw-divide-opacity:1">${[...c.history].reverse().map(h=>`<div class="flex justify-between p-2.5"><span style="color:var(--mute)">${new Date(h.ts).toLocaleDateString()}</span><b>${money(h.value)}</b></div>`).join('')||'<div class="p-2.5" style="color:var(--mute)">No history yet</div>'}</div>
+  <div class="grid grid-cols-2 gap-2 mt-4"><button class="btn" onclick="openForm('${c.id}')">Edit</button><button class="btn bad" onclick="delCard('${c.id}')">Delete</button></div>`);
+}
+async function setValue(id,v){if(isNaN(v)){toast('Enter a number');return}const c={...cards.find(x=>x.id===id)};c.value=v;c.history=[...c.history,{ts:Date.now(),value:v}];await saveCard(c);openDetail(id);toast('Value updated')}
+async function delCard(id){if(!confirm('Delete this card?'))return;await del('cards',id);cards=cards.filter(x=>x.id!==id);await snapshot();render();closeSheet()}
+function comp130(q,id){try{navigator.clipboard.writeText(decodeURIComponent(q))}catch(e){}window.open('https://130point.com/sales/?search='+q,'_blank');toast('Search copied. Paste it into 130point if the box is empty.')}
+async function apifyComps(id){
+  toast('Apify comps are unavailable in this published copy; use the 130point and eBay buttons');return;
+  const tok=localStorage.getItem('cv_apify'),actor=(localStorage.getItem('cv_actor')||'').replace('/','~');
+  if(!tok||!actor){toast('Add Apify token and actor ID in Settings');return}
+  const c=cards.find(x=>x.id===id),b=$('#apBtn');b.textContent='Fetching sold listings…';b.disabled=true;
+  try{
+    const kw=query(c),r=await fetch(`https://api.apify.com/v2/acts/${actor}/run-sync-get-dataset-items?token=${encodeURIComponent(tok)}`,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({keyword:kw,keywords:[kw],query:kw,searchQuery:kw,searchTerm:kw,maxItems:20,limit:20})});
+    const items=await r.json();if(!r.ok)throw new Error(items.error?.message||r.status);
+    const prices=(Array.isArray(items)?items:[]).map(i=>parseFloat(String(i.soldPrice??i.sold_price??i.price??i.salePrice??i.finalPrice??'').replace(/[^0-9.]/g,''))).filter(n=>n>0);
+    if(!prices.length)throw new Error('No sold prices found');
+    const avg=prices.reduce((a,b)=>a+b,0)/prices.length;
+    if(confirm(`Average of ${prices.length} sold listings: ${money(avg)}. Set as current value?`))await setValue(id,Math.round(avg*100)/100);else{b.textContent='Fetch avg sold price (Apify)';b.disabled=false}
+  }catch(e){toast('Comps failed: '+e.message);b.textContent='Fetch avg sold price (Apify)';b.disabled=false}
+}
+
+/* ---------- Settings, backup ---------- */
+function openSettings(){
+  const L=k=>esc(localStorage.getItem(k)||'');
+  showSheet(`<div class="flex justify-between items-center mb-2"><h2 class="text-xl font-bold">Settings / API keys</h2><button onclick="closeSheet()" class="btn !py-1 !px-3">✕</button></div>
+  <p class="text-sm" style="color:var(--mute)">Everything works free without keys. Keys stay on this device only.</p>
+  <label class="l">Groq API key (AI auto-identify)</label><input id="s_k" type="password" class="inp" value="${L('cv_groq')}">
+  <label class="l">Apify API token (sold comps)</label><input id="s_a" type="password" class="inp" value="${L('cv_apify')}">
+  <label class="l">Apify actor ID for eBay / 130point sold listings (user/actor-name)</label><input id="s_c" class="inp" placeholder="username/actor-name" value="${L('cv_actor')}">
+  <button class="btn pri w-full mt-3" onclick="saveKeys()">Save keys</button>
+  <h3 class="font-bold mt-6 mb-2">Backup</h3>
+  <button class="btn w-full" onclick="exportBackup()">Export backup (.json)</button>
+  <label class="btn block w-full mt-2">Import backup (.json)<input type="file" accept=".json,application/json" class="hidden" onchange="importBackup(this)"></label>
+  <p class="text-xs mt-2" style="color:var(--mute)">Export saves cards, photos and price history. Save it to Files or iCloud Drive. Importing replaces the current collection.</p>`);
+}
+function saveKeys(){[['cv_groq','s_k'],['cv_apify','s_a'],['cv_actor','s_c']].forEach(([k,i])=>localStorage.setItem(k,$('#'+i).value.trim()));closeSheet();toast('Keys saved')}
+function exportBackup(){
+  const blob=new Blob([JSON.stringify({app:'CardVault',version:1,exported:new Date().toISOString(),cards,snaps})],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='cardvault-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);toast('Backup exported');
+}
+async function importBackup(el){
+  const f=el.files[0];if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());if(!Array.isArray(d.cards))throw new Error('Not a CardVault backup');
+    if(!confirm(`Replace current collection with ${d.cards.length} cards from this backup?`))return;
+    await clear('cards');await clear('snaps');
+    for(const c of d.cards)await put('cards',c);for(const s of d.snaps||[])await put('snaps',s);
+    cards=await getAll('cards');snaps=(await getAll('snaps')).sort((a,b)=>a.ts-b.ts);render();closeSheet();toast('Backup restored');
+  }catch(e){toast('Import failed: '+e.message)}
+}
+
+/* ---------- Init ---------- */
+(async()=>{
+  try{db=await openDB();cards=await getAll('cards');snaps=(await getAll('snaps')).sort((a,b)=>a.ts-b.ts);navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}
+  catch(e){toast('Storage unavailable: open in Safari, not a private tab')}
+  render();
+})();
+</script>
+</body>
+</html>
